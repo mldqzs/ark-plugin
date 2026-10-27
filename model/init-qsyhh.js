@@ -148,10 +148,10 @@ const ArkInit = {
         return ret
       }
       this.matchMsg = async (msg, imgUrls = []) => {
-        if (!/(变|改|换)/.test(msg)) return false
+        if (!/(换)/.test(msg)) return false
         let game = /星铁/.test(msg) ? 'sr' : 'gs'
         msg = msg.toLowerCase().replace(/uid ?:? ?/, '').replace('星铁', '')
-        let regRet = /^#*(\d{9,10})?(.+?)(详细|详情|面板|面版|圣遗物|伤害(?:[1-9][0-9]?)?)?\s*(\d{9,10})?[变换改](.*)/.exec(msg)
+        let regRet = /^#*(\d{9,10})?(.+?)(详细|详情|面板|面版|圣遗物|伤害(?:[1-9][0-9]?)?)?\s*(\d{9,10})?[换](.*)/.exec(msg)
         if (!imgUrls && (!regRet || !regRet[2])) return false
         let ret = {}
         let change = {}
@@ -216,7 +216,6 @@ const ArkInit = {
           }
         }
         // 更换匹配
-        msg = msg.replace(/[变改]/g, '换')
         lodash.forEach(msg.split('换'), (txt) => {
           txt = lodash.trim(txt)
           if (!txt) return true
