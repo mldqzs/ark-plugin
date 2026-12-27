@@ -495,7 +495,11 @@ const ArkInit = {
       }
     }
     if (ProfileDetail) {
+      const renderProfile = ProfileDetail.render
       ProfileDetail.render = async (e, char, mode = 'profile', params = {}) => {
+        if (e._snapshotCompare) {
+          return renderProfile(e, char, mode, params)
+        }
         let selfUser = await MysApi.initUser(e)
 
         if (!selfUser) {
