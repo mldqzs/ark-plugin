@@ -54,7 +54,7 @@ let defWeapon = {
 const ArkInit = {
   init() {
     if (ArkCfg.get('profileChangeOCR') && ProfileDetail) {
-      ProfileChange.getProfile = (uid, charid, ds, game = 'gs') => {
+      ProfileChange.getProfile = (uid, charid, ds, game = 'gs', charElem = '') => {
         if (!charid) {
           return false
         }
@@ -69,7 +69,8 @@ const ArkInit = {
           source = {}
         }
 
-        let char = Character.get({ id: dc?.char || source.id || charid, elem: dc?.elem })
+        // 替换目标元素优先，其次是命令元素，最后沿用原面板元素
+        let char = Character.get({ id: dc?.char || source.id || charid, elem: dc?.elem || charElem || source.elem })
         if (!char) {
           return false
         }
@@ -172,7 +173,8 @@ const ArkInit = {
         if (!imgUrls && (!regRet || !regRet[2])) return false
         let ret = {}
         let change = {}
-        let char = Character.get(lodash.trim(regRet[2]).replace(/\d{9,10}/g, ''), game)
+        let name = lodash.trim(regRet[2]).replace(/\d{9,10}/g, '').trim()
+        let char = Character.get(name, game)
         if (char.isTraveler) this.isTraveler = true
         game = char.isSr ? 'sr' : 'gs'
         if (!char) {
@@ -208,6 +210,7 @@ const ArkInit = {
         const keyReg = new RegExp(`^(\\d{9,10})?\\s*(.+?)\\s*(\\d{9,10})?\\s*((?:${lodash.keys(keyTitleMap).join('|')}|\\+)+)$`)
 
         ret.char = char.id
+        ret.elem = char.isTraveler ? Format.matchElem(name, '') : ''
         ret.mode = regRet[3] === '换' ? '面板' : regRet[3]
         ret.uid = regRet[1] || regRet[4] || ''
         ret.game = game
@@ -294,7 +297,9 @@ const ArkInit = {
             let weaponName = lodash.trim(wRet[7])
             if (/专武/.test(weaponName)) {
               let char = Character.get(weaponName.replace('专武', '') || lodash.trim(regRet[2]).replace(/\d{9,10}/g, ''), ret.char.game)
-              weaponName = `${char.name}专武`
+              // 加强版本（Pro）角色的专武沿用原角色的武器别名
+              let baseName = Character.get(Character.getBaseId(char.id), char.game)?.name || char.name
+              weaponName = `${baseName}专武`
             }
             let weapon = Weapon.get(weaponName, game, ret.char.game)
             if (weapon || weaponName === '武器' || Weapon.isWeaponSet(weaponName)) {
@@ -410,7 +415,7 @@ const ArkInit = {
           e.uid = ''
           e.msg = '#喵喵面板变换'
           e.uid = pc.uid || await getTargetUid(e)
-          profileChange = ProfileChange.getProfile(e.uid, pc.char, pc.change, pc.game)
+          profileChange = ProfileChange.getProfile(e.uid, pc.char, pc.change, pc.game, pc.elem)
           if (profileChange && profileChange.char) {
             msg = `#${profileChange.char?.name}${pc.mode || '面板'}`
             e._profile = profileChange
@@ -457,6 +462,10 @@ const ArkInit = {
         if (!char) {
           return false
         }
+        // render 获取展柜面板后仍以命令指定的主角元素为准
+        if (char.isTraveler && !profileChange) {
+          e._travelerElem = Format.matchElem(name.trim(), '')
+        }
         if (/星铁/.test(msg) || char.isSr) {
           e.game = 'sr'
           e.isSr = true
@@ -500,7 +509,7 @@ const ArkInit = {
     if (ProfileDetail && typeof ProfileDetail.render === 'function') {
       const originalProfileDetailRender = ProfileDetail.render.bind(ProfileDetail)
       ProfileDetail.render = async (e, char, mode = 'profile', params = {}) => {
-        if (e._autoProfile) {
+        if (e._autoProfile || e._snapshotCompare) {
           return originalProfileDetailRender(e, char, mode, params)
         }
 
@@ -521,6 +530,12 @@ const ArkInit = {
         if (!profile) {
           return true
         }
+        // 换面板已按目标元素构造；普通查询切换元素时重建临时面板，重算天赋和属性
+        let cmdElem = e._travelerElem
+        if (!e._profile && cmdElem && profile.char.isTraveler && profile.char.elem !== cmdElem) {
+          profile = new Avatar({ ...profile.toJSON(), elem: cmdElem }, profile.game)
+        }
+        profile.uid = e.uid
         char = profile.char || char
         let a = profile.attr
         let base = profile.base
@@ -577,7 +592,9 @@ const ArkInit = {
         artisDetail.allAttr = allAttr
 
         let artisKeyTitle = Artifact.getArtisKeyTitle(game)
-        let data = profile.getData('name,abbr,cons,level,talent,dataSource,updateTime,imgs,costumeSplash')
+        let data = profile.getData('name,abbr,cons,exCons,level,talent,dataSource,updateTime,imgs,costumeSplash')
+        // 加强版本（Pro）面板沿用原角色名展示
+        data.name = char.displayName
         if (isSr) {
           let treeData = []
           let treeMap = {}
@@ -728,7 +745,7 @@ const ArkInit = {
           data,
           attr,
           elem: char.elem,
-          path: char.weapon,
+          hsr_paths: char.weapon,
           dmgCalc,
           artisDetail,
           artisKeyTitle,
@@ -780,6 +797,9 @@ const ArkInit = {
               isMax: !char,
               ...avatar.getData('id,star,name,sName,level,fetter,cons,weapon,elem,talent,artisSet,imgs'),
               artisMark: Data.getData(mark, 'mark,markClass,valid,crit')
+            }
+            if (avatar.displayName !== avatar.name) {
+              tmp.sName = avatar.displayName
             }
             let dmg = data?.dmg?.data
             if (dmg && dmg.avg) {
@@ -862,7 +882,7 @@ const ArkInit = {
           if (titleName[char.name]) {
             title = `${e.isSr ? '*' : '#'}${titleName[char.name]}${modeTitleMap[mode]}排行`
           } else {
-            title = `${e.isSr ? '*' : '#'}${char.name}${modeTitleMap[mode]}排行`
+            title = `${e.isSr ? '*' : '#'}${char.displayName}${modeTitleMap[mode]}排行`
           }
           list = lodash.sortBy(list, mode === 'dmg' ? '_dmg' : '_mark').reverse()
         } else {

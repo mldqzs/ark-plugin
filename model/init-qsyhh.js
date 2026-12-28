@@ -823,7 +823,7 @@ const ArkInit = {
           list = lodash.sortBy(list, [ 'uid', '_star', 'id' ])
         }
 
-        const rankCfg = await ProfileRank.getGroupCfg(groupId)
+        const rankCfg = await ProfileRank.getGroupCfg(groupId, game)
         let noRankFlag = true
         if (ArkCfg.get('groupRank', true)) {
           let data = [], uids_ = list.map(item => item.uid), ret
